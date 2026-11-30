@@ -150,7 +150,7 @@
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if (nil? build-errors)
+            if (js-nullish? build-errors)
               do (remove-watch! *reel :changes) (clear-cache!)
                 add-watch! *reel :changes $ fn (reel prev)
                   hint-fn $ Fn (typed/State schema/Op schema/Store) (typed/State schema/Op schema/Store) (-> Unit)
@@ -222,6 +222,7 @@
           :schema $ quote $ Fn Input
             -> $ Option Store
             :generics Input
+            :open :decode
         'read-editor-data $ %{} 'CodeEntry
           :doc "|Normalizes the existing editor state while preserving its extension fields."
           :code $ quote $ defn read-editor-data (raw-option)
@@ -242,6 +243,7 @@
           :schema $ quote $ Fn (Option T)
             -> $ Map Dynamic Dynamic
             :generics T
+            :open :decode
         'store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def store
             Store :states $ {} $ :cursor ([])
