@@ -6,7 +6,7 @@ Demo http://repo.respo-mvc.org/markup/ .
 
 ### Usages
 
-当前候选使用 Calcit / `@calcit/procs` **0.60.1**、Respo **0.20.7**、UI **0.16.12**、Reel **0.11.17** 和 JS-FFI **0.2.34**（传递 Router 0.12.24）。请重新安装依赖并重新生成前端资源；存档格式和 HUD 保持。编辑器数据继续处理空值和 false，保留有效 Map 的扩展字段，非法非 Map 数据仍会报错。
+当前候选使用 Calcit / `@calcit/procs` **0.61.0**、Respo **0.20.7**、UI **0.16.12**、Reel **0.11.17** 和 JS-FFI **0.2.34**（传递 Router 0.12.24）。请重新安装依赖并重新生成前端资源；存档格式和 HUD 保持。编辑器数据继续处理空值和 false，保留有效 Map 的扩展字段，非法非 Map 数据仍会报错。
 
 以下为 0.43 迁移记录：
 
