@@ -11,6 +11,8 @@ const { make_string } = await import('../js-out/respo.render.html.mjs');
 const { with_memo_frame } = await import('../js-out/respo.memo.mjs');
 const renderHtml = (reel) => with_memo_frame(() => make_string(comp_container(reel, () => {})));
 const clt = await import('../js-out/calcit.core.mjs');
+const runtime = await import('../js-out/$runtime.mjs');
+const assoc = clt.assoc ?? runtime.$assoc;
 
 // Fixed synthetic archive produced by the clean 0.27.0 tag's native formatter,
 // using the pre-upgrade Store layout and format-cirru-edn writer. No user data.
@@ -43,10 +45,10 @@ test('renders the typed Reel devtools with an empty history', () => {
 });
 
 test('content edits survive Reel replay and the existing saved-state format', () => {
-  const field = (value, key) => clt.get(value, clt.init_tags([key])[key]).extra[0];
+  const field = (value, key) => clt.option_$o_unwrap(clt.get(value, clt.init_tags([key])[key]));
   const t = clt.init_tags(['edit-content', 'states', 'data', 'other']);
-  const previous = clt.assoc(store, t.states,
-    clt.assoc(field(store, 'states'), t.data, clt._$n__$M_(t.other, true)));
+  const previous = assoc(store, t.states,
+    assoc(field(store, 'states'), t.data, clt._$n__$M_(t.other, true)));
   const edit = clt._PCT__$o__$o_(Op, t['edit-content'], clt._$L_(), '中文🐈');
   const reel = record_op(updater, new_reel(previous), edit, 'edit', 1);
   const current = field(reel, 'store');
@@ -75,13 +77,13 @@ test('updates and restores an editor with string and number cursor keys', () => 
 });
 
 test('hydrates the fixed pre-upgrade archive through the typed Reel update path', () => {
-  const field = (value, key) => clt.get(value, clt.init_tags([key])[key]).extra[0];
+  const field = (value, key) => clt.option_$o_unwrap(clt.get(value, clt.init_tags([key])[key]));
   const legacy = clt.parse_cirru_edn(PRE_031_ARCHIVE);
   const stored = clt.option_$o_unwrap(decode_store(legacy));
   const hydrate = clt._PCT__$o__$o_(Op, clt.init_tags(['hydrate-storage'])['hydrate-storage'], stored);
   const reel = record_op(updater, new_reel(store), hydrate, 'legacy-archive', 1);
   const restored = field(reel, 'store');
-  const expected = clt.assoc(store, clt.init_tags(['states']).states, field(legacy, 'states'));
+  const expected = assoc(store, clt.init_tags(['states']).states, field(legacy, 'states'));
   assert.equal(clt._$n__$e_(restored, expected), true);
   assert.equal(field(field(field(restored, 'states'), 'data'), 'content'), '旧版合成存档🐈');
   assert.equal(clt.format_cirru_edn(field(field(restored, 'states'), 'cursor')), clt.format_cirru_edn(clt.parse_cirru_edn('[]')));

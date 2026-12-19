@@ -31,7 +31,7 @@
                   :class-name $ str-spaced css/expand css/textarea
                   :style $ {} $ :height |320px
                   :on-input $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op $ -> Unit
                       -> Unit
                     d! $ schema/Op :edit-content cursor $ event-value e
@@ -42,18 +42,18 @@
                   space-x |8px
                   button $ {} (:class-name css/button) (:inner-text |Run)
                     :on-click $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                       match content
                         (:some value) (println value)
-                        (:none) (println nil)
+                        (:none) (println None)
                 if dev?
                   Some $ comp-typed-reel (>> states :reel) reel ({}) on-control!
                   , None
           :examples $ []
           :schema $ quote $ Fn (reel.typed/State schema/Op schema/Store)
-            Fn reel.typed/Control (-> Unit) (:features :state)
+            Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :state
       :ns $ %{} 'NsEntry (:doc |)
@@ -93,9 +93,10 @@
             when config/dev? $ js/console.log |Dispatch: op
             reset! *reel $ typed/record-op updater @*reel op (generate-id!)
               :timestamp $ date-now-snapshot
+            render-app!
             , &unit
           :examples $ []
-          :schema $ quote $ Fn schema/Op (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :js-ffi :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
@@ -103,26 +104,27 @@
             match
               storage-get $ :storage-key config/site
               (:some raw)
-                match
-                  schema/decode-store $ try (parse-cirru-edn raw)
-                    fn (err) (hud! |error "|Invalid saved Markup state")
-                      raise $ str err
-                  (:some stored)
-                    dispatch! $ schema/Op :hydrate-storage stored
-                  (:none)
-                    do (hud! |error "|Ignored invalid saved state")
-                      raise "|Invalid saved Markup state; original archive retained"
+                let
+                    notify! $ js-cast hud! $ Fn String String (-> Unit) (:features :io :js-ffi)
+                  match
+                    match (try-parse-cirru-edn-as raw schema/Store)
+                      (:ok parsed) (schema/decode-store parsed)
+                      (:err _)
+                        match
+                          try-parse-cirru-edn-as raw $ Map Tag schema/StateValue
+                          (:ok parsed-map) (schema/decode-store parsed-map)
+                          (:err err)
+                            do (notify! |error "|Invalid saved Markup state") (raise err)
+                    (:some stored)
+                      dispatch! $ schema/Op :hydrate-storage stored
+                    (:none)
+                      do (notify! |error "|Ignored invalid saved state")
+                        raise "|Invalid saved Markup state; original archive retained"
               (:none) &unit
             render-app!
-            add-watch! *reel :changes $ fn (reel prev)
-              hint-fn $ Fn (typed/State schema/Op schema/Store) (typed/State schema/Op schema/Store) (-> Unit)
-              render-app!
             listen-devtools! |k on-control!
-            set-before-unload! $ fn (event)
-              hint-fn $ Fn js-ffi.browser/EventHost $ -> Unit
-              persist-storage!
+            set-before-unload! $ fn (event) (persist-storage!)
             add-event-listener! |visibilitychange $ fn (event)
-              hint-fn $ Fn js-ffi.browser/EventHost $ -> Unit
               match (visibility-state)
                 (:hidden) (persist-storage!)
                 _ &unit
@@ -138,9 +140,10 @@
         'on-control! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-control! (control)
             reset! *reel $ typed/apply-control updater @*reel control
+            render-app!
             , &unit
           :examples $ []
-          :schema $ quote $ Fn typed/Control (-> Unit) (:features :state)
+          :schema $ quote $ Fn typed/Control (-> Unit) (:features :io :js-ffi :state)
         'persist-storage! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn persist-storage! ()
             println "|Saved at" $ :iso $ date-now-snapshot
@@ -151,13 +154,15 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
             if (js-nullish? build-errors)
-              do (remove-watch! *reel :changes) (clear-cache!)
-                add-watch! *reel :changes $ fn (reel prev)
-                  hint-fn $ Fn (typed/State schema/Op schema/Store) (typed/State schema/Op schema/Store) (-> Unit)
-                  render-app!
+              do (clear-cache!)
                 reset! *reel $ typed/refresh updater @*reel schema/store
-                hud! |ok~ |Ok
-              hud! |error build-errors
+                render-app!
+                let
+                    notify! $ js-cast hud! $ Fn String String (-> Unit) (:features :io :js-ffi)
+                  notify! |ok~ |Ok
+              let
+                  notify! $ js-cast hud! $ Fn String JsObject (-> Unit) (:features :io :js-ffi)
+                notify! |error build-errors
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -191,23 +196,24 @@
             :hydrate-storage app.schema/Store
           :examples $ []
           :schema $ quote EnumDef
+        'StateValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion StateValue Bool Number String Tag (List app.schema/StateValue) (Map app.schema/StateValue app.schema/StateValue)
+          :examples $ []
         'Store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct Store
-            :states $ Map respo.schema/CoordKey Dynamic
+            :states $ Map respo.schema/CoordKey app.schema/StateValue
           :examples $ []
           :schema $ quote StructDef
         'decode-store $ %{} 'CodeEntry
           :doc "|本地存档/旧存档的开放入口：已有 Store 保留身份，Map 验证后构造成 Store。states 是应用与 Reel 共用的异构 UI 状态树，不伪装成泛型关系。"
           :code $ quote $ defn decode-store (data)
             let
-                result $ if (struct? data)
-                  struct-match data
-                    Store stored $ Result :ok stored
-                    _ external $ if
-                      = (&struct:get-name external) :Store
-                      try-decode-map-as (&struct:to-map external) 'app.schema/Store
-                      Result :err "|Expected Markup Store"
-                  try-decode-map-as data 'app.schema/Store
+                result $ match (try-decode-map-as data 'app.schema/Store)
+                  (:ok stored) (Result :ok stored)
+                  (:err _)
+                    match (try-struct->map data)
+                      (:some fields) (try-decode-map-as fields 'app.schema/Store)
+                      (:none) (Result :err "|Expected Markup Store")
               match result
                 (:ok stored)
                   match (get stored.:states :cursor)
@@ -227,21 +233,26 @@
           :doc "|Normalizes the existing editor state while preserving its extension fields."
           :code $ quote $ defn read-editor-data (raw-option)
             let
-                raw $ match raw-option
-                  (:some value)
-                    if
-                      or (nil? value)
-                        = (type-of value) :unit
-                        if (bool? value) (not value) false
-                      {} $ :content |
-                      , value
-                  (:none)
-                    {} $ :content |
-              if (struct? raw) (&struct:to-map raw)
-                decode-map-as raw $ Map Dynamic Dynamic
+                empty-data $ {} $ :content |
+              match raw-option
+                (:none) empty-data
+                (:some value)
+                  match
+                    try-decode-map-as value $ Option Unit
+                    (:ok _) empty-data
+                    (:err _)
+                      match (try-decode-map-as value Bool)
+                        (:ok flag)
+                          if (not flag) empty-data $ raise "|Expected editor data map"
+                        (:err _)
+                          match (try-struct->map value)
+                            (:some fields)
+                              decode-map-as fields $ Map app.schema/StateValue app.schema/StateValue
+                            (:none)
+                              decode-map-as value $ Map app.schema/StateValue app.schema/StateValue
           :examples $ []
           :schema $ quote $ Fn (Option T)
-            -> $ Map Dynamic Dynamic
+            -> $ Map StateValue StateValue
             :generics T
             :open :decode
         'store $ %{} 'CodeEntry (:doc |)
@@ -260,10 +271,12 @@
                 let
                     states $ :states store
                     previous $ app.schema/read-editor-data $ get-state-at states (conj cursor :data)
-                  assoc store :states $ update-state-map states cursor $ assoc previous :content content
+                  assoc store :states $ decode-map-as
+                    update-state-tree states cursor $ assoc previous :content content
+                    Map respo.schema/CoordKey app.schema/StateValue
               (:hydrate-storage data) data
           :examples $ []
           :schema $ quote $ Fn app.schema/Store app.schema/Op String Number (-> app.schema/Store)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater
-          :require $ respo.cursor :refer $ update-state-map get-state-at
+          :require $ respo.cursor :refer $ update-state-tree get-state-at
