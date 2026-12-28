@@ -33,11 +33,11 @@ jobs:
         corepack prepare yarn@4.18.0 --activate
         yarn --version
 
-    - uses: calcit-lang/setup-calcit@v1.6.1
+    - uses: calcit-lang/setup-calcit@v1.7.0
       with:
         tools: calcit,caps
         deps-file: deps.cirru
-        caps-version: "0.3.0"
+        caps-version: "0.3.1"
 
     - name: Install dependencies
       run: |
@@ -58,7 +58,8 @@ jobs:
         test ! -e package.cirru
         calcit calcit.cirru edit format
         git diff --quiet -- calcit.cirru
-        calcit calcit.cirru --check-only --all-defs
+        calcit calcit.cirru --check-only --all-defs --include-tests
+        calcit calcit.cirru test --require-match
         calcit calcit.cirru fix --workflow strict --verify --format json | jq -e '.data.workflow.status == "passed" and .diagnostics == []'
         calcit calcit.cirru analyze weak-types --only dynamic-method --summary-only --format json | jq -e '.data.summary.findings == 0'
 

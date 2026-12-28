@@ -12,16 +12,18 @@
         %{} 'CodeEntry
           :code $ quote $ defcomp comp-container (reel on-control!)
             let
-                store $ :store reel
-                states $ :states store
-                cursor $ match (get states :cursor)
-                  (:none) ([])
-                  (:some value)
-                    match
-                      try-decode-map-as value $ List respo.schema/CoordKey
-                      (:ok checked) checked
-                      (:err _) (raise "|Expected List cursor")
-                state $ schema/read-editor-data $ respo.cursor/get-state-at states ([] :data)
+                states $ bind-reel-states reel $ fn (cursor next-state)
+                  fn-type $ Fn (List respo.schema/CoordKey) schema/StateValue $ -> schema/Op
+                  let
+                      next-data $ schema/read-editor-data $ Some next-state
+                      next-content $ match (get next-data :content)
+                        (:some value) (decode-map-as value String)
+                        (:none) |
+                    schema/Op :edit-content cursor next-content
+                editor-slot $ use-state states schema/StateValue $ assert-type
+                  schema/read-editor-data $ assert-type None $ Option schema/StateValue
+                  , schema/StateValue
+                state $ schema/read-editor-data $ Some (.get editor-slot)
                 content $ .map (get state :content)
                   fn (value) (decode-map-as value String)
               div
@@ -31,9 +33,14 @@
                   :style $ {} $ :height |320px
                   :on-input $ fn (e d!)
                     fn-type $ Fn respo.schema/RespoEvent
-                      Fn schema/Op $ -> Unit
+                      Fn schema/Op (-> Unit) (:features :io :state)
                       -> Unit
-                    d! $ schema/Op :edit-content cursor $ event-value e
+                      :features :io :state
+                    .set! editor-slot
+                      assert-type
+                        assoc state :content $ event-value e
+                        , schema/StateValue
+                      , d!
                 space-x 8
                 div
                   {} $ :class-name css/expand
@@ -54,6 +61,60 @@
             Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
             :features :io :state
+            :open :decode
+          :tests $ [] $ %{} 'TestEntry (:name |bind-reel-states-and-use-state)
+            :code $ quote $ let
+                initial-store $ schema/Store :states $ decode-map-as
+                  {}
+                    :cursor $ []
+                    :data $ {} $ :other true
+                  Map respo.schema/CoordKey schema/StateValue
+                *reel-ref $ ref $ assert-type (reel.typed/new-reel initial-store) (reel.typed/State schema/Op schema/Store)
+                apply-op $ fn (store op op-id op-time)
+                  fn-type $ Fn schema/Store schema/Op String Number $ -> schema/Store
+                  match op
+                    (:edit-content cursor content)
+                      let
+                          states $ :states store
+                          prev $ schema/read-editor-data $ respo.cursor/get-state-at states (conj cursor :data)
+                        assoc store :states $ decode-map-as
+                          respo.cursor/update-state-tree states cursor $ assoc prev :content content
+                          Map respo.schema/CoordKey schema/StateValue
+                    (:hydrate-storage data) data
+                reel-d! $ fn (op)
+                  fn-type $ Fn schema/Op (-> Unit) (:features :io :state)
+                  reset! *reel-ref $ reel.typed/record-op apply-op @*reel-ref op |op-1 100
+                  , &unit
+                state-op $ fn (cursor next-state)
+                  fn-type $ Fn (List respo.schema/CoordKey) schema/StateValue $ -> schema/Op
+                  let
+                      next-data $ schema/read-editor-data $ Some next-state
+                      next-content $ match (get next-data :content)
+                        (:some value) (decode-map-as value String)
+                        (:none) |
+                    schema/Op :edit-content cursor next-content
+                default-state $ assert-type
+                  schema/read-editor-data $ assert-type None $ Option schema/StateValue
+                  , schema/StateValue
+                states0 $ bind-reel-states @*reel-ref state-op
+                slot0 $ use-state states0 schema/StateValue default-state
+                data0 $ schema/read-editor-data $ Some (.get slot0)
+              assert= ([]) (.cursor slot0)
+              assert= (Some true) (get data0 :other)
+              .set! slot0
+                assert-type (assoc data0 :content "|hello hooks🐈") schema/StateValue
+                , reel-d!
+              let
+                  states1 $ bind-reel-states @*reel-ref state-op
+                  slot1 $ use-state states1 schema/StateValue default-state
+                  data1 $ schema/read-editor-data $ Some (.get slot1)
+                  rendered $ comp-container @*reel-ref $ fn (_control)
+                    fn-type $ Fn reel.typed/Control (-> Unit) (:features :io :state)
+                    , &unit
+                assert= (Some "|hello hooks🐈") (get data1 :content)
+                assert= (Some true) (get data1 :other)
+                assert= :comp-container $ :name rendered
+            :tags $ #{} :unit
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.comp.container $ :require (respo-ui.css :as css)
           respo.css :refer $ defstyle
@@ -62,6 +123,8 @@
           reel.comp.reel :refer $ comp-typed-reel
           app.config :refer $ dev?
           app.schema :as schema
+          reel.typed :refer $ bind-reel-states
+          respo.hooks :refer $ use-state
     'app.config $ %{} 'FileEntry
       :defs $ {}
         'Site $ %{} 'CodeEntry
@@ -211,6 +274,16 @@
             -> $ Option Store
             :generics Input
             :open :decode
+          :tests $ [] $ %{} 'TestEntry (:name |decode-and-validate-cursor)
+            :code $ quote $ do
+              assert= (Some store) (decode-store store)
+              assert= true $ .some? $ decode-store
+                parse-cirru-edn-as "|{} (:states $ {} (:cursor $ []) (:data $ {} (:content \"|旧版合成存档🐈\")))" $ Map Tag StateValue
+              assert= true $ .some? $ decode-store
+                parse-cirru-edn-as "|{} (:states $ {} (2 ({})) (|panel ({})))" $ Map Tag StateValue
+              assert= None $ decode-store $ parse-cirru-edn-as "|{} (:states $ {} (:cursor |wrong))" (Map Tag StateValue)
+              assert= None $ decode-store $ parse-cirru-edn-as "|{} (:states $ {} (true ({})))" (Map Tag StateValue)
+            :tags $ #{} :unit
         'read-editor-data $ %{} 'CodeEntry
           :doc "|Normalizes the existing editor state while preserving its extension fields."
           :code $ quote $ defn read-editor-data (raw-option)
@@ -236,6 +309,22 @@
             -> $ Map StateValue StateValue
             :generics T
             :open :decode
+          :tests $ []
+            %{} 'TestEntry (:name |normalize-and-preserve)
+              :code $ quote $ do
+                assert=
+                  {} $ :content |
+                  read-editor-data $ assert-type None $ Option StateValue
+                assert=
+                  {} $ :content |
+                  read-editor-data $ Some false
+                assert=
+                  {} (:content "|中文🐈") (:extra 0)
+                  read-editor-data $ Some $ {} (:content "|中文🐈") (:extra 0)
+              :tags $ #{} :unit
+            %{} 'TestEntry (:expect-trap "|Expected editor data map") (:name |reject-invalid-bool)
+              :code $ quote $ read-editor-data (Some true)
+              :tags $ #{} :unit
         'store $ %{} 'CodeEntry
           :code $ quote $ def store
             Store :states $ {} $ :cursor ([])
@@ -256,6 +345,26 @@
                     Map respo.schema/CoordKey app.schema/StateValue
               (:hydrate-storage data) data
           :schema $ quote $ Fn app.schema/Store app.schema/Op String Number (-> app.schema/Store)
+          :tests $ [] $ %{} 'TestEntry (:name |edit-content-and-hydrate)
+            :code $ quote $ let
+                initial $ app.schema/Store :states $ decode-map-as
+                  {}
+                    :cursor $ []
+                    :data $ {} $ :other true
+                  Map respo.schema/CoordKey app.schema/StateValue
+                edited $ updater initial
+                  app.schema/Op :edit-content ([]) "|中文🐈"
+                  , |op-1 1
+                editor-data $ app.schema/read-editor-data $ get-state-at (:states edited) ([] :data)
+                nested $ updater app.schema/store
+                  app.schema/Op :edit-content ([] |panel 2) |nested
+                  , |op-2 2
+                nested-data $ app.schema/read-editor-data $ get-state-at (:states nested) ([] |panel 2 :data)
+              assert= (Some "|中文🐈") (get editor-data :content)
+              assert= (Some true) (get editor-data :other)
+              assert= (Some |nested) (get nested-data :content)
+              assert= edited $ updater app.schema/store (app.schema/Op :hydrate-storage edited) |op-3 3
+            :tags $ #{} :unit
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.updater $ :require
           respo.cursor :refer $ update-state-tree get-state-at
